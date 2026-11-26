@@ -1,0 +1,18 @@
+.DS_Store
+.Rhistory
+.RData
+.Rproj.user/
+*.Rproj
+
+# Local inputs and script outputs (never commit data or results)
+output/
+data/
+*.csv
+*.rds
+*.RDS
+*.pdf
+*.png
+# keep the metric dictionary (metadata, not participant data)
+!01_accelerometry/data/
+01_accelerometry/data/*
+!01_accelerometry/data/objective_sleep_metric_dictionary.csv
