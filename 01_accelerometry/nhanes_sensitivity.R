@@ -107,7 +107,7 @@ fit_cox <- function(event_var, variant, outcome_label) {
   uc <- c(pick_variable_covariates(Ds, COV_N), variant$extra_covariates)
   fit <- svycoxph(as.formula(paste("Surv(t, e) ~", variant$long_sleep_var, "+", paste(uc, collapse = " + "))), design = sub)
   S <- summary(fit)$coefficients; s <- S[paste0(variant$long_sleep_var, "long"), ]
-  se <- s[3]; p <- s[ncol(S)]
+  se <- sqrt(diag(vcov(fit)))[[paste0(variant$long_sleep_var, "long")]]; p <- s[ncol(S)]
   data.table(variant = variant$key, variant_label = variant$label, outcome = outcome_label, measure = "HR",
              N = nrow(Ds), n_long = sum(Ds[[variant$long_sleep_var]] == "long"),
              events = sum(Ds$e), events_long = sum(Ds$e[Ds[[variant$long_sleep_var]] == "long"]),

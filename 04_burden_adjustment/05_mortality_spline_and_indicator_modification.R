@@ -77,7 +77,7 @@ COVN <- c("Age", "Sex", "Race_ethnicity", "Poverty_income_ratio", "College_educa
           "Smoking_status", "Alcohol_intake", "BMI_category", "Physical_activity", "Insomnia")
 
 pick <- function(D, vs) vs[vapply(vs, function(v) length(unique(na.omit(D[[v]]))) >= 2, logical(1))]
-get_coef <- function(f, row) { s <- summary(f)$coefficients; if (!row %in% rownames(s)) return(rep(NA_real_, 3)); c(s[row, 1], s[row, 3], s[row, ncol(s)]) }
+get_coef <- function(f, row) { s <- summary(f)$coefficients; if (!row %in% rownames(s)) return(rep(NA_real_, 3)); c(s[row, 1], sqrt(diag(vcov(f)))[[row]], s[row, ncol(s)]) }
 
 ## =================== Part A: mortality burden spline =======================
 
@@ -225,7 +225,7 @@ for (k in seq_len(nrow(MORT_OUT))) {
     s <- summary(fit)$coefficients; V <- vcov(fit)
     it <- grep("^LSlong:Z", rownames(s), value = TRUE)[1]; if (is.na(it)) next
     i1 <- which(rownames(s) == "LSlong"); i3 <- which(rownames(s) == it)
-    b1 <- s["LSlong", 1]; b3 <- s[it, 1]; se3 <- s[it, "se(coef)"]
+    b1 <- s["LSlong", 1]; b3 <- s[it, 1]; se3 <- sqrt(V[i3, i3])
     cond_hr <- function(z) { lg <- b1 + b3 * z; se <- sqrt(V[i1, i1] + z^2 * V[i3, i3] + 2 * z * V[i1, i3])
       c(exp(lg), exp(lg - 1.96 * se), exp(lg + 1.96 * se)) }
     zm1 <- cond_hr(-1); z0 <- cond_hr(0); zp1 <- cond_hr(1)
@@ -271,7 +271,7 @@ for (k in seq_len(nrow(OUT_U))) {
     sm <- summary(fit)$coefficients; V <- vcov(fit)
     it <- grep("^LSlong:Z", rownames(sm), value = TRUE)[1]; if (is.na(it)) next
     i1 <- which(rownames(sm) == "LSlong"); i3 <- which(rownames(sm) == it)
-    b1 <- sm["LSlong", 1]; b3 <- sm[it, 1]; se3 <- sm[it, 3]
+    b1 <- sm["LSlong", 1]; b3 <- sm[it, 1]; se3 <- sqrt(V[i3, i3])
     cond_hr <- function(z) { lg <- b1 + b3 * z; se <- sqrt(V[i1, i1] + z^2 * V[i3, i3] + 2 * z * V[i1, i3])
       c(exp(lg), exp(lg - 1.96 * se), exp(lg + 1.96 * se)) }
     zm1 <- cond_hr(-1); z0 <- cond_hr(0); zp1 <- cond_hr(1)

@@ -69,7 +69,8 @@ res <- rbindlist(lapply(c("sleep_regularity_index", "sleep_onset_sd_h"), functio
     data.table(cohort = "NHANES", metric = measure, model = model_key,
                covariates = paste(MODELS[[model_key]], collapse = ", "), n = nrow(d),
                beta_quadratic = b2, p_quadratic = s["h2", 4],
-               vertex_h = vertex, vertex_lo = vertex - 1.96 * se, vertex_hi = vertex + 1.96 * se)
+               vertex_h = vertex, vertex_lo = vertex - qt(0.975, fit$df.residual) * se,
+               vertex_hi = vertex + qt(0.975, fit$df.residual) * se)
   }))
 }))
 fwrite(res, "nhanes_dose_response_covariate_sensitivity.csv")

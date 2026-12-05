@@ -83,12 +83,12 @@ WIN <- tribble(~win, ~a, ~b, ~mid,
 pick <- function(D, vs) vs[vapply(vs, function(v) length(unique(na.omit(D[[v]]))) >= 2, logical(1))]
 
 # Extracts the long-sleep (LS = "long" vs "normal") HR, 95% CI and P from a
-# fitted coxph/svycoxph object.
+# fitted coxph/svycoxph object (design-based SE for svycoxph).
 gr <- function(fit) {
   s <- summary(fit)$coefficients
   k <- grep("^LSlong$", rownames(s), value = TRUE)
   if (!length(k)) return(rep(NA_real_, 4))
-  b <- s[k, 1]; se <- s[k, 3]; p <- s[k, ncol(s)]
+  b <- s[k, 1]; se <- sqrt(diag(vcov(fit)))[[k]]; p <- s[k, ncol(s)]
   c(exp(b), exp(b - 1.96 * se), exp(b + 1.96 * se), p)
 }
 

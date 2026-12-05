@@ -9,7 +9,7 @@
 #   ratio of the between-group difference in accelerometer-derived duration
 #   to that in reported duration, with 95% CIs from 2,000 bootstrap
 #   replicates (participants within group in the UK Biobank; primary
-#   sampling units within strata in NHANES)."
+#   sampling units within strata, with Rao-Wu rescaling, in NHANES)."
 #
 # For each end of the reported-duration distribution (<7 h and >9 h, each
 # against the 7-9 h reference group), the ratio is
@@ -82,9 +82,10 @@ u_boot <- lapply(uv, function(z) bootstrap_group_means(z$reported, z$accel, B))
 u_boot_ratio <- t(sapply(ENDS, function(g)
   (u_boot[[g]][, 2] - u_boot[["7-9 h"]][, 2]) / (u_boot[[g]][, 1] - u_boot[["7-9 h"]][, 1])))
 
-## ---- NHANES: resample PSUs with replacement, within strata ----------------
-## Preserves the complex sampling design: group-level weighted means are
-## recomputed from the resampled primary sampling units each replicate.
+## ---- NHANES: Rao-Wu rescaling bootstrap of PSUs within strata --------------
+## In each stratum, n_h - 1 PSUs are drawn with replacement and each PSU's
+## weights are multiplied by n_h / (n_h - 1) x (times drawn); single-PSU
+## strata keep their weights.
 N <- A %>% filter(cohort == "NHANES", is.finite(objective_sleep_h),
                   is.finite(sleep_duration_self_report_h), !is.na(grp),
                   !is.na(w), w > 0, !is.na(psu), !is.na(strata))
@@ -103,9 +104,20 @@ n_point <- ratio_from(as.list(m0$reported), as.list(m0$accel), ENDS)
 
 psu_clusters   <- split(seq_len(nrow(N)), list(N$strata, N$psu), drop = TRUE)
 strata_of_psu  <- split(seq_along(psu_clusters), sub("\\.[^.]*$", "", names(psu_clusters)))
+psu_of_row <- integer(nrow(N)); for (j in seq_along(psu_clusters)) psu_of_row[psu_clusters[[j]]] <- j
+weighted_group_means_mult <- function(mu) {
+  ww <- wt * mu
+  M <- rowsum(cbind(ww, ww * reported, ww * accel), grp_idx)
+  list(reported = setNames(M[, 2] / M[, 1], GROUP_LEVELS[as.integer(rownames(M))]),
+       accel    = setNames(M[, 3] / M[, 1], GROUP_LEVELS[as.integer(rownames(M))]))
+}
 n_boot_ratio <- replicate(B, {
-  resampled_psus <- unlist(lapply(strata_of_psu, function(k) sample(k, length(k), replace = TRUE)))
-  m <- weighted_group_means(unlist(psu_clusters[resampled_psus], use.names = FALSE))
+  mult <- numeric(length(psu_clusters))
+  for (k in strata_of_psu) {
+    nh <- length(k)
+    mult[k] <- if (nh == 1) 1 else nh / (nh - 1) * tabulate(sample.int(nh, nh - 1, replace = TRUE), nh)
+  }
+  m <- weighted_group_means_mult(mult[psu_of_row])
   ratio_from(as.list(m$reported), as.list(m$accel), ENDS)
 })
 

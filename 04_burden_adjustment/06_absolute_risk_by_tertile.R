@@ -152,9 +152,9 @@ write.csv(bind_rows(inter), "tertile_interaction.csv", row.names = FALSE)
 
 ## ---- Absolute risks ---------------------------------------------------------
 res <- bind_rows(lapply(seq_len(nrow(VARS)), function(k) {
-  e <- d[[VARS$ev[k]]]
+  e <- d[[VARS$ev[k]]]; tm <- d[[VARS$tm[k]]]
   bind_rows(lapply(levels(d$Bt), function(tt) {
-    i <- d$Bt == tt & !is.na(d$Bt) & !is.na(e)
+    i <- d$Bt == tt & !is.na(d$Bt) & !is.na(e) & !is.na(tm) & tm > 0   # prevalent cases excluded
     g <- lapply(levels(d$LS), function(gg) {
       j <- i & d$LS == gg
       n <- sum(j); x <- sum(e[j] == 1); p <- x / n

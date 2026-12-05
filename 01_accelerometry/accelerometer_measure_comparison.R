@@ -256,9 +256,10 @@ CC <- bind_rows(lapply(unique(H$cohort), function(co) {
     }
     if (is.null(f)) return(NULL)
     s <- summary(f)$coefficients
+    crit <- if (weighted_fit) qt(0.975, f$df.residual) else 1.96
     tibble(cohort = co, metric_key = m, n = nrow(d2), n_covariates = length(uc), weighted = weighted_fit,
            beta = s["z", 1], se = s["z", 2],
-           lo = s["z", 1] - 1.96 * s["z", 2], hi = s["z", 1] + 1.96 * s["z", 2], p_value = s["z", 4])
+           lo = s["z", 1] - crit * s["z", 2], hi = s["z", 1] + crit * s["z", 2], p_value = s["z", 4])
   }))
 })) %>%
   group_by(cohort) %>% mutate(fdr = p.adjust(p_value, "BH")) %>% ungroup() %>%

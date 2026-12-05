@@ -69,6 +69,7 @@ fit_one <- function(cohort_name, measure) {
   # delta-method SE of the vertex, -b1/(2*b2)
   g  <- c(-1 / (2 * b2), b1 / (2 * b2^2))
   se_vertex <- sqrt(as.numeric(t(g) %*% V[c("h", "h2"), c("h", "h2")] %*% g))
+  crit <- function(f) if (cohort_name == "NHANES") qt(0.975, f$df.residual) else 1.96
 
   ## adjusted marginal means by 1-h bin, reference = 7 h
   dd <- d0 %>% mutate(bin = ifelse(h > 9, ">9 h", as.character(h))) %>% filter(bin %in% BINS)
@@ -84,12 +85,13 @@ fit_one <- function(cohort_name, measure) {
   list(
     adjusted_means = tibble(cohort = cohort_name, metric = measure, bin = levs,
                             adjusted_diff_from_7h = c(0, s_bin[rn, 1]), se = c(0, s_bin[rn, 2])) %>%
+      mutate(lo = adjusted_diff_from_7h - crit(fit_bin) * se, hi = adjusted_diff_from_7h + crit(fit_bin) * se) %>%
       left_join(crude, by = "bin") %>% mutate(bin = factor(bin, BINS)) %>% arrange(bin),
     trend_tests = tibble(cohort = cohort_name, metric = measure, n = nrow(d),
                          beta_linear = s_lin["h", 1], p_linear = s_lin["h", 4],
                          beta_quadratic = b2, p_quadratic = s_quad["h2", 4],
-                         vertex_h = vertex, vertex_lo = vertex - 1.96 * se_vertex,
-                         vertex_hi = vertex + 1.96 * se_vertex, vertex_se = se_vertex))
+                         vertex_h = vertex, vertex_lo = vertex - crit(fit_quad) * se_vertex,
+                         vertex_hi = vertex + crit(fit_quad) * se_vertex, vertex_se = se_vertex))
 }
 
 R  <- lapply(names(MEASURES), function(m) lapply(c("UK Biobank", "NHANES"), function(co) fit_one(co, m)))

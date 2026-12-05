@@ -4,19 +4,21 @@
 #
 # Implements the Methods sentence:
 #   "Confidence intervals for type 2 diabetes and the two mortality outcomes
-#   were obtained from 200 bootstrap resamples of participants, refitting
-#   both models (primary sampling units within strata in NHANES)."
+#   were obtained from 1,000 bootstrap replicates of participants, refitting
+#   both models (primary sampling units within strata, with Rao-Wu
+#   rescaling, in NHANES)."
 #
 # For each of the 3 outcomes (type 2 diabetes, all-cause mortality,
 # cardiovascular mortality), M2 and M3 (defined exactly as in
-# 01_attenuation_M2_M3.R) are refit on 200 bootstrap resamples and the
+# 01_attenuation_M2_M3.R) are refit on 1,000 bootstrap resamples and the
 # attenuation percentage is recomputed each time; the reported CI is the
 # empirical 2.5th/97.5th percentile of the bootstrap distribution.
 #   - UK Biobank: simple resampling of participants with replacement.
-#   - NHANES: a two-stage resample of primary sampling units (PSUs) within
-#     strata (the survey design variables SDMVPSU/SDMVSTRA), which is the
-#     standard bootstrap for NHANES' complex design; models are fit with
-#     survey::svycoxph using the examination weight.
+#   - NHANES: Rao-Wu rescaling bootstrap of primary sampling units (PSUs)
+#     within strata (SDMVPSU/SDMVSTRA): in each stratum n_h - 1 PSUs are
+#     drawn with replacement and each PSU's weights are multiplied by
+#     n_h / (n_h - 1) x (times drawn); models are fit with survey::svycoxph
+#     using the examination weight.
 # Type 2 diabetes is only analysed in the UK Biobank (it is not one of the
 # two mortality outcomes NHANES contributes to in this part).
 #
@@ -31,20 +33,20 @@
 #
 # Output:
 #   bootstrap_CI_attenuation.csv -- one row per cohort x outcome: point
-#     estimate of the attenuation percentage, its 200-resample 95% CI, and
+#     estimate of the attenuation percentage, its 1,000-resample 95% CI, and
 #     the number of resamples that produced a finite estimate.
 #
-# Runtime note: 200 resamples x 2 Cox/svycoxph refits x 4 cohort-outcome
-# combinations is the computationally heaviest step in this folder (the
-# original analysis took on the order of an hour on a single core for the UK
-# Biobank arm alone).
+# Resamples run in parallel (parallel::mclapply, L'Ecuyer-CMRG streams,
+# 10 cores); the intervals depend on the seed and on the number of cores.
 # =============================================================================
 
-suppressMessages({ library(survival); library(survey); library(dplyr); library(tidyr) })
+suppressMessages({ library(survival); library(survey); library(dplyr); library(tidyr); library(parallel) })
 options(survey.lonely.psu = "adjust")
 invisible(Sys.setlocale("LC_ALL", "en_US.UTF-8"))
-set.seed(20260824)
-B_BOOT <- 200
+RNGkind("L'Ecuyer-CMRG")
+B_BOOT <- 1000
+NC <- 10
+SEED <- c("Type 2 diabetes" = 20260824, "All-cause mortality" = 20260829, "Cardiovascular mortality" = 20260829)
 
 COVU <- c("Age", "Sex", "Race", "Income_cat", "Education_college", "Smoking", "Alcohol", "BMI_3cat", "PA",
           "sleep_chronotype1", "sleep_insomnia1", "sleep_snoring", "sleep_napping")
@@ -54,6 +56,8 @@ COVN <- c("Age", "Sex", "Race_ethnicity", "Poverty_income_ratio", "College_educa
 pick <- function(D, vs) vs[vapply(vs, function(v) length(unique(na.omit(D[[v]]))) >= 2, logical(1))]
 qb   <- function(x) { x <- x[is.finite(x)]; if (length(x) < 20) c(NA, NA, 0) else c(unname(quantile(x, c(.025, .975))), length(x)) }
 att  <- function(h2, h3) if (is.na(h2) || h2 < 1.05) NA_real_ else 100 * (h2 - h3) / (h2 - 1)
+## B_BOOT replicates of f(); mclapply() leaves the parent stream unchanged
+boot <- function(seed, f) { set.seed(seed); unlist(mclapply(seq_len(B_BOOT), function(i) f(), mc.cores = NC, mc.set.seed = TRUE)) }
 
 ## ---- UK Biobank: type 2 diabetes + both mortality outcomes ----------------
 d <- u %>%
@@ -82,7 +86,7 @@ for (k in seq_len(nrow(VAR_U))) {
     c(exp(coef(a)["LSlong"]), exp(coef(b)["LSlong"]))
   }
   h <- fit_once(D); h2 <- h[1]; h3 <- h[2]
-  bt <- replicate(B_BOOT, { hb <- fit_once(D[sample.int(nrow(D), replace = TRUE), ]); att(hb[1], hb[2]) })
+  bt <- boot(SEED[[VAR_U$outcome[k]]], function() { hb <- fit_once(D[sample.int(nrow(D), replace = TRUE), ]); att(hb[1], hb[2]) })
   q <- qb(bt)
   res[[length(res) + 1]] <- tibble(cohort = "UKB", outcome = VAR_U$outcome[k],
     N = nrow(D), events = sum(D$e == 1), HR_M2 = h2, HR_M3 = h3,
@@ -91,7 +95,7 @@ for (k in seq_len(nrow(VAR_U))) {
               VAR_U$outcome[k], att(h2, h3), q[1], q[2], q[3]))
 }
 
-## ---- NHANES: both mortality outcomes, PSU-within-strata bootstrap --------
+## ---- NHANES: both mortality outcomes, Rao-Wu bootstrap --------------------
 nd <- S$NHANES$d
 nd$LS <- factor(ifelse(nd$Long_sleep == 1, "long", "normal"), levels = c("normal", "long"))
 nd$B  <- S$NHANES$B$scores[["1 Quantile (main)"]]
@@ -114,17 +118,17 @@ for (k in seq_len(nrow(VAR_N))) {
     c(exp(coef(a)["LSlong"]), exp(coef(b)["LSlong"]))
   }
   h <- fit_once(D); h2 <- h[1]; h3 <- h[2]
-  ## Two-stage PSU-within-strata bootstrap: resample PSUs with replacement
-  ## within each stratum, then take every observation of each resampled PSU
-  ## (relabelling PSU id so svydesign treats each draw as independent).
   strata_psu <- unique(D[, c("str", "psu")])
   by_strata <- split(strata_psu, strata_psu$str)
-  bt <- replicate(B_BOOT, {
-    picked <- do.call(rbind, lapply(by_strata, function(g) g[sample.int(nrow(g), replace = TRUE), , drop = FALSE]))
-    sm <- do.call(rbind, lapply(seq_len(nrow(picked)), function(j) {
-      r <- D[D$str == picked$str[j] & D$psu == picked$psu[j], ]
-      r$psu <- j; r$str <- picked$str[j]; r
-    }))
+  rows <- lapply(by_strata, function(g) lapply(seq_len(nrow(g)), function(m) which(D$str == g$str[m] & D$psu == g$psu[m])))
+  bt <- boot(SEED[[VAR_N$outcome[k]]], function() {
+    wr <- D$w
+    for (h in seq_along(by_strata)) {
+      nh <- nrow(by_strata[[h]]); if (nh < 2) next
+      cnt <- tabulate(sample.int(nh, nh - 1, replace = TRUE), nbins = nh)
+      for (m in seq_len(nh)) wr[rows[[h]][[m]]] <- D$w[rows[[h]][[m]]] * nh / (nh - 1) * cnt[m]
+    }
+    sm <- D; sm$w <- wr; sm <- sm[sm$w > 0, ]
     hb <- fit_once(sm); att(hb[1], hb[2])
   })
   q <- qb(bt)
